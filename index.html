@@ -23,7 +23,7 @@
       radial-gradient(ellipse at 50% 40%, rgba(139,102,215,0.18), transparent 65%),
       linear-gradient(rgba(190,170,240,0.06) 1px, transparent 1px),
       linear-gradient(90deg, rgba(190,170,240,0.06) 1px, transparent 1px);
-    background-size: 100% 100%, 10px 10px, 10px 10px;
+    background-size: 100% 100%, 13px 13px, 13px 13px;
   }
   #snake { z-index: 2; display: block; }
   main {
@@ -58,7 +58,7 @@
 
 <script>
 (() => {
-  const CELL = 10, SIZE = 8, OFF = (CELL - SIZE) / 2, STEP_MS = 100;
+  const CELL = 13, SIZE = 11, OFF = (CELL - SIZE) / 2, STEP_MS = 100;
   const START_LEN = 8, MAX_LEN = 160, FOOD_COUNT = 3;
   const COLOR = '139,102,215';
   const canvas = document.getElementById('snake');
@@ -197,7 +197,7 @@
   function draw(now) {
     ctx.clearRect(0, 0, cols * CELL + CELL, rows * CELL + CELL);
     ctx.shadowColor = `rgba(${COLOR},0.8)`;
-    ctx.shadowBlur = 7;
+    ctx.shadowBlur = 8;
 
     // Food: a "+" with a full-alpha center and pulsing arms
     for (const f of foods) {
@@ -218,7 +218,7 @@
     const h = snake[0];
     ctx.fillStyle = '#221935';
     const vert = dir.y !== 0;
-    const ew = vert ? 2 : 5, eh = vert ? 5 : 2;
+    const ew = vert ? 3 : 6, eh = vert ? 6 : 3;
     ctx.fillRect(h.x * CELL + (CELL - ew) / 2, h.y * CELL + (CELL - eh) / 2, ew, eh);
   }
 
