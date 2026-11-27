@@ -45,6 +45,38 @@
     font-size: 11px; color: var(--muted); opacity: 0.55;
     pointer-events: none; user-select: none; transition: opacity .3s;
   }
+  #speed {
+    position: fixed; right: 16px; bottom: 10px; z-index: 4;
+    display: flex; align-items: center; gap: 8px;
+    font-size: 11px; color: var(--muted); user-select: none;
+  }
+  #speed output { width: 3.5ch; text-align: right; color: var(--fg); }
+  #speed input {
+    -webkit-appearance: none; appearance: none; margin: 0;
+    width: 104px; height: 13px; background: transparent; cursor: pointer;
+  }
+  #speed input:focus-visible { outline: 1px solid var(--accent); outline-offset: 3px; }
+  /* Track is a row of grid cells: lit up to the thumb, dim after it */
+  #speed input::-webkit-slider-runnable-track {
+    height: 11px;
+    background:
+      repeating-linear-gradient(90deg, transparent 0 11px, var(--bg) 11px 13px),
+      linear-gradient(90deg, rgba(139,102,215,.85) var(--fill, 14%), rgba(139,102,215,.18) var(--fill, 14%));
+  }
+  #speed input::-moz-range-track {
+    height: 11px;
+    background:
+      repeating-linear-gradient(90deg, transparent 0 11px, var(--bg) 11px 13px),
+      linear-gradient(90deg, rgba(139,102,215,.85) var(--fill, 14%), rgba(139,102,215,.18) var(--fill, 14%));
+  }
+  #speed input::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 11px; height: 11px; border-radius: 1px;
+    background: #E6DEFA; box-shadow: 0 0 8px rgba(139,102,215,.9);
+  }
+  #speed input::-moz-range-thumb {
+    width: 11px; height: 11px; border: 0; border-radius: 1px;
+    background: #E6DEFA; box-shadow: 0 0 8px rgba(139,102,215,.9);
+  }
   #hint.live { opacity: 0.9; color: var(--fg); }
 </style>
 </head>
@@ -54,11 +86,13 @@
 <canvas id="snake" class="layer" aria-hidden="true"></canvas>
 
 <main></main>
+<label id="speed">speed <input type="range" min="1" max="8" step="1" value="2" aria-label="Snake speed"><output>1x</output></label>
 <div id="hint">arrows / wasd / swipe to steer</div>
 
 <script>
 (() => {
-  const CELL = 13, SIZE = 11, OFF = (CELL - SIZE) / 2, STEP_MS = 108;
+  const CELL = 13, SIZE = 11, OFF = (CELL - SIZE) / 2;
+  let stepMs = 108;
   const START_LEN = 8, MAX_LEN = 160, FOOD_COUNT = 3;
   const COLOR = '139,102,215';
   const canvas = document.getElementById('snake');
@@ -74,6 +108,19 @@
   const IDLE_MS = 4000;
   let wantDir = null, lastInput = -Infinity;
   const hint = document.getElementById('hint');
+  // Speed slider: level 2 = 108ms per cell (1x); each level adds another 0.5x.
+  const speedEl = document.querySelector('#speed input'), speedOut = document.querySelector('#speed output');
+  function setSpeed(v) {
+    v = Math.min(8, Math.max(1, Math.round(+v) || 2));
+    speedEl.value = v;
+    stepMs = 216 / v;
+    speedOut.textContent = (v / 2) + 'x';
+    speedEl.style.setProperty('--fill', ((v - 1) / 7 * 100) + '%');
+    try { localStorage.setItem('snakeSpeed', v); } catch (e) {}
+  }
+  let saved = null; try { saved = localStorage.getItem('snakeSpeed'); } catch (e) {}
+  setSpeed(saved ?? 2);
+  speedEl.addEventListener('input', () => setSpeed(speedEl.value));
   const manual = () => performance.now() - lastInput < IDLE_MS;
 
   const idx = (x, y) => y * cols + x;
@@ -232,7 +279,7 @@
     const dt = Math.min(now - last, 250); // cap the catch-up after a stall
     last = now;
     acc += dt;
-    while (acc >= STEP_MS) { tick(); acc -= STEP_MS; }
+    while (acc >= stepMs) { tick(); acc -= stepMs; }
     draw(now);
     const live = manual();
     if (hint.classList.contains('live') !== live) {
