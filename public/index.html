@@ -68,6 +68,8 @@
   let cols = 0, rows = 0, snake = [], dir = { x: 1, y: 0 }, foods = [];
   let occ = null; // Uint8Array: 1 = snake
   let raf = 0, last = 0, acc = 0;
+  const GROW = 3, DEATH_MS = 1200;
+  let grow = 0, deadAt = 0; // cells still to add; time of death (0 = alive)
   // Manual control: a player drives until they go idle, then the AI takes over again.
   const IDLE_MS = 4000;
   let wantDir = null, lastInput = -Infinity;
@@ -97,6 +99,7 @@
     const hx = START_LEN + rnd(Math.max(1, cols - START_LEN - 1));
     const hy = rnd(rows);
     dir = { x: 1, y: 0 };
+    grow = 0; deadAt = 0;
     for (let i = 0; i < START_LEN; i++) {
       const x = Math.max(0, hx - i);
       snake.push({ x, y: hy });
@@ -118,8 +121,8 @@
   // Reverse BFS from the target over free cells. The tail counts as free because it moves away this tick.
   function distField(tx, ty) {
     const dist = new Int32Array(cols * rows).fill(-1);
-    const tail = snake[snake.length - 1];
-    const blocked = (x, y) => occ[idx(x, y)] && !(x === tail.x && y === tail.y);
+    const tail = grow ? null : snake[snake.length - 1]; // a growing tail stays put
+    const blocked = (x, y) => occ[idx(x, y)] && !(tail && x === tail.x && y === tail.y);
     const q = new Int32Array(cols * rows);
     let h = 0, t = 0;
     dist[idx(tx, ty)] = 0; q[t++] = idx(tx, ty);
@@ -138,8 +141,8 @@
 
   function safe(x, y) {
     if (!inside(x, y)) return false;
-    const tail = snake[snake.length - 1];
-    return !occ[idx(x, y)] || (x === tail.x && y === tail.y);
+    const tail = grow ? null : snake[snake.length - 1];
+    return !occ[idx(x, y)] || (tail && x === tail.x && y === tail.y);
   }
 
   function chooseDir() {
@@ -148,12 +151,12 @@
     const moves = [{ x: 0, y: -1 }, { x: 0, y: 1 }, { x: -1, y: 0 }, { x: 1, y: 0 }]
       .filter(m => !(m.x === -dir.x && m.y === -dir.y))
       .filter(m => safe(head.x + m.x, head.y + m.y));
-    if (!moves.length) return null;
     if (manual()) {
+      // The player's move is honoured even into the body (that kills the snake). Walls still fall through to the AI.
       const w = wantDir || dir;
-      const ok = moves.find(m => m.x === w.x && m.y === w.y);
-      if (ok) return ok; // an unsafe player move falls through to the AI, so there's still no game-over
+      if (!(w.x === -dir.x && w.y === -dir.y) && inside(head.x + w.x, head.y + w.y)) return w;
     }
+    if (!moves.length) return null;
 
     const sorted = foods.slice().sort((a, b) =>
       (Math.abs(a.x - head.x) + Math.abs(a.y - head.y)) - (Math.abs(b.x - head.x) + Math.abs(b.y - head.y)));
@@ -171,19 +174,20 @@
   }
 
   function tick() {
+    if (deadAt) { if (performance.now() - deadAt > DEATH_MS) reset(); return; }
     const m = chooseDir();
-    if (!m) { reset(); return; }
+    if (!m) { deadAt = performance.now(); return; } // boxed in
     dir = m;
     const head = snake[0];
     const nx = head.x + m.x, ny = head.y + m.y;
     const fi = foods.findIndex(f => f.x === nx && f.y === ny);
-    if (fi < 0) {
-      const tail = snake.pop();
-      occ[idx(tail.x, tail.y)] = 0;
-    }
+    if (fi >= 0) { foods.splice(fi, 1); grow += GROW; }
+    if (grow > 0) grow--;
+    else { const tail = snake.pop(); occ[idx(tail.x, tail.y)] = 0; }
+    if (occ[idx(nx, ny)]) { deadAt = performance.now(); return; } // bit itself
     snake.unshift({ x: nx, y: ny });
     occ[idx(nx, ny)] = 1;
-    if (fi >= 0) { foods.splice(fi, 1); spawnFood(); }
+    if (fi >= 0) spawnFood();
     if (snake.length > MAX_LEN) reset();
   }
 
@@ -210,7 +214,8 @@
     // Snake: tail first so the head draws on top. Alpha goes from 0.3 at the tail to 1 at the head.
     const n = snake.length;
     for (let i = n - 1; i >= 0; i--) {
-      const a = n > 1 ? 1 - 0.7 * (i / (n - 1)) : 1;
+      let a = n > 1 ? 1 - 0.7 * (i / (n - 1)) : 1;
+      if (deadAt) a *= Math.floor(now / 150) % 2 ? 0.2 : 1; // blink while dead
       cell(snake[i].x, snake[i].y, a);
     }
     // Eye
