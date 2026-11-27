@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Snake Background</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #231D33; --fg: #E6DEFA; --muted: #A99BCB; --accent: #8B66D7; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  .layer { position: fixed; inset: 0; pointer-events: none; }
+  .bg { background: var(--bg); z-index: 0; }
+  .grid {
+    z-index: 1;
+    background-image:
+      radial-gradient(ellipse at 50% 40%, rgba(139,102,215,0.18), transparent 65%),
+      linear-gradient(rgba(190,170,240,0.06) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(190,170,240,0.06) 1px, transparent 1px);
+    background-size: 100% 100%, 16px 16px, 16px 16px;
+  }
+  #snake { z-index: 2; display: block; }
+  main {
+    position: relative; z-index: 3;
+    max-width: 720px; margin: 0 auto; padding: 18vh 16px 80px;
+  }
+  h1 { font-size: clamp(28px, 6vw, 48px); font-weight: 600; margin: 0 0 16px; letter-spacing: -0.02em; }
+  p { color: var(--muted); line-height: 1.6; }
+  .card {
+    margin-top: 32px; padding: 20px;
+    background: rgba(35,29,51,0.72);
+    border: 1px solid rgba(139,102,215,0.35);
+    border-radius: 8px;
+    backdrop-filter: blur(4px);
+  }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="layer bg"></div>
+<div class="layer grid"></div>
+<canvas id="snake" class="layer" aria-hidden="true"></canvas>
+
+<main>
+  <h1>hello, grid.</h1>
+  <p>Behind this text, an autonomous snake hunts glowing food. It's purely decorative: the canvas ignores the pointer, so this text stays selectable and <a href="#">links stay clickable</a>.</p>
+  <div class="card">
+    <p style="margin:0">The snake goes behind cards like this one. It paths with BFS, takes the vertical leg first, and steers around its own body.</p>
+  </div>
+</main>
+
+<script>
+(() => {
+  const CELL = 16, SIZE = 14, OFF = (CELL - SIZE) / 2, STEP_MS = 100;
+  const START_LEN = 8, MAX_LEN = 160, FOOD_COUNT = 3;
+  const COLOR = '139,102,215';
+  const canvas = document.getElementById('snake');
+  const ctx = canvas.getContext('2d');
+  const reduceMQ = matchMedia('(prefers-reduced-motion: reduce)');
+
+  let cols = 0, rows = 0, snake = [], dir = { x: 1, y: 0 }, foods = [];
+  let occ = null; // Uint8Array: 1 = snake
+  let raf = 0, last = 0, acc = 0;
+
+  const idx = (x, y) => y * cols + x;
+  const inside = (x, y) => x >= 0 && y >= 0 && x < cols && y < rows;
+  const rnd = n => Math.floor(Math.random() * n);
+
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    const w = innerWidth, h = innerHeight;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cols = Math.max(4, Math.floor(w / CELL));
+    rows = Math.max(4, Math.floor(h / CELL));
+    reset();
+  }
+
+  function reset() {
+    occ = new Uint8Array(cols * rows);
+    snake = [];
+    const hx = START_LEN + rnd(Math.max(1, cols - START_LEN - 1));
+    const hy = rnd(rows);
+    dir = { x: 1, y: 0 };
+    for (let i = 0; i < START_LEN; i++) {
+      const x = Math.max(0, hx - i);
+      snake.push({ x, y: hy });
+      occ[idx(x, hy)] = 1;
+    }
+    foods = [];
+    for (let i = 0; i < FOOD_COUNT; i++) spawnFood();
+  }
+
+  function isFood(x, y) { return foods.some(f => f.x === x && f.y === y); }
+
+  function spawnFood() {
+    for (let t = 0; t < 500; t++) {
+      const x = rnd(cols), y = rnd(rows);
+      if (!occ[idx(x, y)] && !isFood(x, y)) { foods.push({ x, y, phase: Math.random() * 6.28 }); return; }
+    }
+  }
+
+  // Reverse BFS from the target over free cells. The tail counts as free because it moves away this tick.
+  function distField(tx, ty) {
+    const dist = new Int32Array(cols * rows).fill(-1);
+    const tail = snake[snake.length - 1];
+    const blocked = (x, y) => occ[idx(x, y)] && !(x === tail.x && y === tail.y);
+    const q = new Int32Array(cols * rows);
+    let h = 0, t = 0;
+    dist[idx(tx, ty)] = 0; q[t++] = idx(tx, ty);
+    while (h < t) {
+      const c = q[h++], cx = c % cols, cy = (c / cols) | 0, d = dist[c] + 1;
+      const n = [[cx, cy - 1], [cx, cy + 1], [cx - 1, cy], [cx + 1, cy]];
+      for (const [nx, ny] of n) {
+        if (!inside(nx, ny)) continue;
+        const ni = idx(nx, ny);
+        if (dist[ni] !== -1 || blocked(nx, ny)) continue;
+        dist[ni] = d; q[t++] = ni;
+      }
+    }
+    return dist;
+  }
+
+  function safe(x, y) {
+    if (!inside(x, y)) return false;
+    const tail = snake[snake.length - 1];
+    return !occ[idx(x, y)] || (x === tail.x && y === tail.y);
+  }
+
+  function chooseDir() {
+    const head = snake[0];
+    // Vertical moves first, so ties resolve into vertical-then-horizontal L-shapes.
+    const moves = [{ x: 0, y: -1 }, { x: 0, y: 1 }, { x: -1, y: 0 }, { x: 1, y: 0 }]
+      .filter(m => !(m.x === -dir.x && m.y === -dir.y))
+      .filter(m => safe(head.x + m.x, head.y + m.y));
+    if (!moves.length) return null;
+
+    const sorted = foods.slice().sort((a, b) =>
+      (Math.abs(a.x - head.x) + Math.abs(a.y - head.y)) - (Math.abs(b.x - head.x) + Math.abs(b.y - head.y)));
+    for (const f of sorted) {
+      const dist = distField(f.x, f.y);
+      let best = null, bd = Infinity;
+      for (const m of moves) {
+        const d = dist[idx(head.x + m.x, head.y + m.y)];
+        if (d >= 0 && d < bd) { bd = d; best = m; }
+      }
+      if (best) return best;
+    }
+    // No route to any food: keep going straight if possible, otherwise take any safe move.
+    return moves.find(m => m.x === dir.x && m.y === dir.y) || moves[0];
+  }
+
+  function tick() {
+    const m = chooseDir();
+    if (!m) { reset(); return; }
+    dir = m;
+    const head = snake[0];
+    const nx = head.x + m.x, ny = head.y + m.y;
+    const fi = foods.findIndex(f => f.x === nx && f.y === ny);
+    if (fi < 0) {
+      const tail = snake.pop();
+      occ[idx(tail.x, tail.y)] = 0;
+    }
+    snake.unshift({ x: nx, y: ny });
+    occ[idx(nx, ny)] = 1;
+    if (fi >= 0) { foods.splice(fi, 1); spawnFood(); }
+    if (snake.length > MAX_LEN) reset();
+  }
+
+  function cell(x, y, a) {
+    ctx.fillStyle = `rgba(${COLOR},${a})`;
+    ctx.beginPath();
+    ctx.roundRect(x * CELL + OFF, y * CELL + OFF, SIZE, SIZE, 1.5);
+    ctx.fill();
+  }
+
+  function draw(now) {
+    ctx.clearRect(0, 0, cols * CELL + CELL, rows * CELL + CELL);
+    ctx.shadowColor = `rgba(${COLOR},0.8)`;
+    ctx.shadowBlur = 10;
+
+    // Food: a "+" with a full-alpha center and pulsing arms
+    for (const f of foods) {
+      const arm = 0.3 + 0.45 * (0.5 + 0.5 * Math.sin(now / 400 + f.phase));
+      cell(f.x, f.y, 1);
+      for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]])
+        if (inside(f.x + dx, f.y + dy)) cell(f.x + dx, f.y + dy, arm);
+    }
+
+    // Snake: tail first so the head draws on top. Alpha goes from 0.3 at the tail to 1 at the head.
+    const n = snake.length;
+    for (let i = n - 1; i >= 0; i--) {
+      const a = n > 1 ? 1 - 0.7 * (i / (n - 1)) : 1;
+      cell(snake[i].x, snake[i].y, a);
+    }
+    // Eye
+    ctx.shadowBlur = 0;
+    const h = snake[0];
+    ctx.fillStyle = '#221935';
+    const vert = dir.y !== 0;
+    const ew = vert ? 4 : 8, eh = vert ? 8 : 4;
+    ctx.fillRect(h.x * CELL + (CELL - ew) / 2, h.y * CELL + (CELL - eh) / 2, ew, eh);
+  }
+
+  function frame(now) {
+    raf = requestAnimationFrame(frame);
+    const dt = Math.min(now - last, 250); // cap the catch-up after a stall
+    last = now;
+    acc += dt;
+    while (acc >= STEP_MS) { tick(); acc -= STEP_MS; }
+    draw(now);
+  }
+
+  function start() {
+    if (raf || reduceMQ.matches || document.hidden) return;
+    last = performance.now(); acc = 0;
+    raf = requestAnimationFrame(frame);
+  }
+  function stop() { cancelAnimationFrame(raf); raf = 0; }
+
+  let rt;
+  addEventListener('resize', () => {
+    clearTimeout(rt);
+    rt = setTimeout(() => { resize(); if (!raf) draw(performance.now()); }, 150);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stop(); else { reset(); start(); }
+  });
+  reduceMQ.addEventListener('change', () => { if (reduceMQ.matches) stop(); else start(); });
+
+  resize();
+  draw(performance.now()); // static frame for reduced-motion users
+  start();
+})();
+</script>
+</body>
+</html>
