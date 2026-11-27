@@ -1,5 +1,7 @@
 {
   "name": "snake-game",
   "compatibility_date": "2026-11-01",
-  "assets": { "directory": "./public" }
+  "workers_dev": true,
+  "assets": { "directory": "./public" },
+  "routes": [{ "pattern": "snake.rentnationgg.com", "custom_domain": true }]
 }
